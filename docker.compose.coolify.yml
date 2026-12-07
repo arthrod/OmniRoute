@@ -73,6 +73,23 @@ services:
       - CHATGPT_WEB_CODEX_CDP_URL=http://chatgpt-web-codex-browser:9223
       - CDP_PROXY_TOKEN=${CDP_PROXY_TOKEN:-}
       - CDP_PROXY_TOKEN_FILE=/cdp-token/token
+      # V8 heap ceiling (MB). The image default is 1024, which GC-thrashes under
+      # heavy traffic and stalls the event loop (and with it /healthz). Raised
+      # to 2048; coding agents on /v1/responses want 8192 with a 10g container
+      # (README "runtime RAM"). The RSS pressure fuse derives from this value
+      # (max(3072, 2 x heap) = 4096 MB), so keep the container limit above it.
+      - OMNIROUTE_MEMORY_MB=${OMNIROUTE_MEMORY_MB:-2048}
+      # Per-host budget for the healthcheck probe (scripts/dev/healthcheck.mjs,
+      # default 4000). A busy event loop can take longer than 4s to answer.
+      - OMNIROUTE_HEALTHCHECK_TIMEOUT_MS=${OMNIROUTE_HEALTHCHECK_TIMEOUT_MS:-10000}
+    # Container memory cap. Coolify hides its Resource Limits page for Docker
+    # Compose apps, so the limit lives here. It must stay above the heap plus
+    # native buffers and the 4096 MB RSS fuse, or the kernel OOM-kills the
+    # process before the app can shed load with 503s.
+    deploy:
+      resources:
+        limits:
+          memory: ${OMNIROUTE_CONTAINER_MEMORY:-6g}
     ports:
       # Loopback-only by default (#12568) — see docker-compose.yml's
       # APP_BIND_HOST comment for the rationale. Override for a LAN/WAN prod
@@ -84,12 +101,18 @@ services:
     volumes:
       - omniroute-prod-data:/app/data
       - chatgpt-web-codex-cdp-token-prod:/cdp-token:ro
+    # Load-tolerant healthcheck. Traefik (Coolify proxy) stops routing to an
+    # unhealthy container, so a slow-but-alive instance must not be marked
+    # unhealthy. The probe tries up to four hosts at 10s each, so `timeout`
+    # sits above that worst case; 10 failures x 30s means ~5 minutes of
+    # sustained failure before the container is pulled, and one success puts
+    # it back within 30s. start_period covers boot, migrations and catalog load.
     healthcheck:
       test: ["CMD", "node", "healthcheck.mjs"]
-      interval: 60s
-      timeout: 10s
-      retries: 5
-      start_period: 15s
+      interval: 30s
+      timeout: 45s
+      retries: 10
+      start_period: 90s
 
   chatgpt-web-codex-browser:
     build:
