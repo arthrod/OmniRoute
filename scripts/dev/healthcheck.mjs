@@ -26,6 +26,13 @@
  *
  * Bridge Network Fix: Also probes the container's internal bridge IP (e.g., 172.17.0.2)
  * to handle Docker network setups that isolate loopback interfaces.
+ *
+ * OMNIROUTE_HEALTHCHECK_TIMEOUT_MS widens the per-host request budget (default
+ * 4000ms). Under heavy load the single event loop can take longer than 4s to
+ * answer even the cheap /healthz route; the probe then aborted a request that
+ * would have succeeded and the container flipped unhealthy, which makes
+ * Traefik (Coolify) drop it from routing. Keep the compose `healthcheck.timeout`
+ * above this value times the number of hosts that can hang.
  */
 
 import { pathToFileURL } from "node:url";
@@ -57,6 +64,21 @@ function normalizeHealthPath(value) {
   const segments = trimmed.split("/").filter(Boolean);
   if (segments.some((segment) => segment === "." || segment === "..")) return "";
   return `/${segments.join("/")}`;
+}
+
+/**
+ * Resolve the per-host request timeout from OMNIROUTE_HEALTHCHECK_TIMEOUT_MS.
+ * Returns DEFAULT_TIMEOUT_MS when the value is absent, non-numeric, not finite
+ * or not positive; otherwise the value truncated to whole milliseconds.
+ *
+ * @param {string} [value] value of OMNIROUTE_HEALTHCHECK_TIMEOUT_MS
+ */
+export function resolveTimeoutMs(value) {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  if (!trimmed) return DEFAULT_TIMEOUT_MS;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_TIMEOUT_MS;
+  return Math.floor(parsed);
 }
 
 /**
@@ -155,7 +177,8 @@ async function main() {
       process.env.OMNIROUTE_BASE_PATH,
       process.env.OMNIROUTE_HEALTHCHECK_PATH
     );
-    await probeHealth({ port, hosts, healthPath });
+    const timeoutMs = resolveTimeoutMs(process.env.OMNIROUTE_HEALTHCHECK_TIMEOUT_MS);
+    await probeHealth({ port, hosts, healthPath, timeoutMs });
     process.exit(0);
   } catch (err) {
     // Surface the failure so `docker inspect ... .State.Health[].Output` is
