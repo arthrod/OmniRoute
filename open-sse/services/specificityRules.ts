@@ -1,5 +1,20 @@
 import type { SpecificityBreakdown, RuleInput } from "./specificityTypes";
 
+// The detectors below estimate indicator density, so a sample of the conversation is
+// enough — and all that is safe. Requests carry client-controlled text (pasted documents
+// run to megabytes) and the single-threaded event loop pays for every char these
+// regexes visit. Oversized text is reduced to a head + tail sample.
+const SCORING_TEXT_MAX_CHARS = 128 * 1024;
+const SCORING_TEXT_TAIL_CHARS = 32 * 1024;
+
+function getScoringText(input: RuleInput): string {
+  const allText = input.messages
+    .map((m) => (typeof m.content === "string" ? m.content : ""))
+    .join("\n");
+  if (allText.length <= SCORING_TEXT_MAX_CHARS) return allText;
+  return `${allText.slice(0, SCORING_TEXT_MAX_CHARS - SCORING_TEXT_TAIL_CHARS)}\n[...]\n${allText.slice(-SCORING_TEXT_TAIL_CHARS)}`;
+}
+
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
@@ -25,9 +40,7 @@ export function estimateMessageTokens(messages: Array<{ content?: string | unkno
 }
 
 export function detectCodeComplexity(input: RuleInput): number {
-  const allText = input.messages
-    .map((m) => (typeof m.content === "string" ? m.content : ""))
-    .join("\n");
+  const allText = getScoringText(input);
 
   const codeFenceMatches = allText.match(/```[\s\S]*?```/g);
   const codeBlockCount = codeFenceMatches ? codeFenceMatches.length : 0;
@@ -35,16 +48,19 @@ export function detectCodeComplexity(input: RuleInput): number {
   const inlineCodeMatches = allText.match(/`[^`]+`/g);
   const inlineCodeCount = inlineCodeMatches ? inlineCodeMatches.length : 0;
 
+  // Bridges between keywords are bounded (ReDoS rule): an unbounded ".*" re-scans the
+  // rest of a long line for every keyword occurrence. A single whitespace char precedes
+  // the bridge; a backtracking "\s+" would re-run it from every position of a run.
   const langIndicators = [
     /function\s+\w+\s*\(/gi,
     /const\s+\w+\s*=/gi,
-    /import\s+.*from/gi,
+    /import\s[^\n]{1,200}from/gi,
     /class\s+\w+/gi,
     /interface\s+\w+/gi,
     /async\s+function/gi,
     /def\s+\w+\s*\(/gi,
-    /SELECT\s+.*FROM/gi,
-    /\$\{.*\}/g,
+    /SELECT\s[^\n]{1,400}FROM/gi,
+    /\$\{[^\n]{1,200}\}/g,
   ];
   const langMatches = langIndicators.reduce((sum, re) => {
     const matches = allText.match(re);
@@ -56,9 +72,7 @@ export function detectCodeComplexity(input: RuleInput): number {
 }
 
 export function detectMathComplexity(input: RuleInput): number {
-  const allText = input.messages
-    .map((m) => (typeof m.content === "string" ? m.content : ""))
-    .join("\n");
+  const allText = getScoringText(input);
 
   const latexMatches = allText.match(/\$\$[\s\S]*?\$\$|\$[^$]+\$/g);
   const latexCount = latexMatches ? latexMatches.length : 0;
@@ -81,16 +95,16 @@ export function detectMathComplexity(input: RuleInput): number {
 }
 
 export function detectReasoningDepth(input: RuleInput): number {
-  const allText = input.messages
-    .map((m) => (typeof m.content === "string" ? m.content : ""))
-    .join("\n");
+  const allText = getScoringText(input);
 
   const reasoningIndicators = [
     /\b(first|step\s*\d|secondly|finally|therefore|thus|consequently|because|since)\b/gi,
     /\b(let me think|let's reason|let's analyze|step by step|breaking this down)\b/gi,
     /\b(we need to|we must|we should|the approach is|the solution involves)\b/gi,
-    /(?:\d+\.\s+)(?:\w+)/g,
-    /\b(if\s+.+\s+then\s+|assuming\s+|suppose\s+|consider\s+that)\b/gi,
+    // "\d" is the last digit of the run; "\d+" re-scanned the whole run from every digit.
+    /\d\.\s+\w+/g,
+    // Bounded bridge, same as the language indicators above.
+    /\b(if\s[^\n]{1,1000}\bthen\s+|assuming\s+|suppose\s+|consider\s+that)\b/gi,
   ];
 
   const reasonMatches = reasoningIndicators.reduce((sum, re) => {
@@ -127,9 +141,7 @@ export function detectToolCalling(input: RuleInput): number {
 }
 
 export function detectDomainSpecificity(input: RuleInput): number {
-  const allText = input.messages
-    .map((m) => (typeof m.content === "string" ? m.content : ""))
-    .join("\n");
+  const allText = getScoringText(input);
 
   const domainTerms: Record<string, RegExp[]> = {
     medical: [/\bdiagnosis\b/i, /\bsymptoms\b/i, /\btreatment\b/i, /\bpatient\b/i, /\bclinical\b/i],
@@ -177,9 +189,7 @@ export function detectConversationDepth(input: RuleInput): number {
 }
 
 export function detectFileReferences(input: RuleInput): number {
-  const allText = input.messages
-    .map((m) => (typeof m.content === "string" ? m.content : ""))
-    .join("\n");
+  const allText = getScoringText(input);
 
   const filePatterns = [
     /(?:\/[\w.-]+){2,}/g,
@@ -197,9 +207,7 @@ export function detectFileReferences(input: RuleInput): number {
 }
 
 export function detectErrorContext(input: RuleInput): number {
-  const allText = input.messages
-    .map((m) => (typeof m.content === "string" ? m.content : ""))
-    .join("\n");
+  const allText = getScoringText(input);
 
   const errorPatterns = [
     /\b(?:Error|Exception|TypeError|ReferenceError|SyntaxError)\b/g,
