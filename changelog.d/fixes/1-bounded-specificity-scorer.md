@@ -1,0 +1,1 @@
+- **fix(routing):** Bounded the specificity scorer's indicator regexes and capped the text it scans, so a multi-megabyte request no longer stalls the event loop for over a minute ([#1](https://github.com/arthrod/OmniRoute/pull/1)) — thanks @arthrod
