@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { getRegistryEntry } from "@omniroute/open-sse/config/providerRegistry.ts";
 import { buildCommandCodeCliHeaders } from "@omniroute/open-sse/executors/commandCode.ts";
+import { COMMAND_CODE_SESSION_HEADER } from "@omniroute/open-sse/executors/commandCode/sessionId.ts";
 import {
   COMMAND_CODE_ZDR_HEADER,
   applyCommandCodeZdrHeader,
@@ -220,6 +221,7 @@ export async function validateCommandCodeProvider({ apiKey, providerSpecificData
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
       Accept: "text/event-stream",
+      [COMMAND_CODE_SESSION_HEADER]: randomUUID(),
       ...(isCommandCodeZdrEnabled(providerSpecificData) ? { [COMMAND_CODE_ZDR_HEADER]: "1" } : {}),
     },
     body: {
