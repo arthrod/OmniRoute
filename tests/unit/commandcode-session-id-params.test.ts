@@ -105,19 +105,21 @@ test("the same opening text has one id as a string and as text blocks", () => {
 });
 
 test("text beside an image keeps its parts, so the image still counts", () => {
-  const withImage = (url: string) => ({
+  const withImage = (url: string, marker: Record<string, unknown> = {}) => ({
     messages: [
       {
         role: "user",
         content: [
           { type: "text", text: "Describe this." },
-          { type: "image_url", image_url: { url } },
+          { type: "image_url", image_url: { url }, ...marker },
         ],
       },
     ],
   });
   const a = idFor(withImage("https://a.test/1.png"));
   assert.notEqual(idFor(withImage("https://a.test/2.png")), a);
+  const marker = { cache_control: { type: "ephemeral" } };
+  assert.equal(idFor(withImage("https://a.test/1.png", marker)), a, "the marker never counts");
   assert.notEqual(idFor({ messages: [{ role: "user", content: "Describe this." }] }), a);
 });
 
