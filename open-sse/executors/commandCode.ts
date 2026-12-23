@@ -20,7 +20,11 @@ import {
 import { applyReasoningEffortRecovery } from "./base/reasoningEffortRecovery.ts";
 import { applyFieldDowngradeRecovery } from "./base/fieldDowngradeRecovery.ts";
 import { peekCommandCodeCliStream } from "./commandCode/cliEmbeddedError.ts";
-import { commandCodeSessionId } from "./commandCode/sessionId.ts";
+import {
+  COMMAND_CODE_SESSION_HEADER,
+  commandCodeSessionId,
+  providerConversationParams,
+} from "./commandCode/sessionId.ts";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -1117,6 +1121,7 @@ export class CommandCodeExecutor extends BaseExecutor {
     model: string;
     apiKey: string;
     stream: boolean;
+    sessionId: string;
     upstreamExtraHeaders?: Record<string, string>;
     providerSpecificData?: unknown;
   }): Record<string, string> {
@@ -1124,6 +1129,7 @@ export class CommandCodeExecutor extends BaseExecutor {
       "Content-Type": "application/json",
       Authorization: `Bearer ${input.apiKey}`,
       Accept: input.stream ? "text/event-stream" : "application/json",
+      [COMMAND_CODE_SESSION_HEADER]: input.sessionId,
     };
     if (getModelTargetFormat("command-code", input.model) === "claude") {
       headers["anthropic-version"] = ANTHROPIC_VERSION_HEADER;
@@ -1161,6 +1167,13 @@ export class CommandCodeExecutor extends BaseExecutor {
       model,
       apiKey,
       stream,
+      // Required by /provider/v1: without it the upstream answers 400 session_id_required.
+      sessionId: commandCodeSessionId({
+        body: sanitizedBody,
+        params: providerConversationParams(transformedBody),
+        clientHeaders,
+        tenantKey: credentials?.connectionId || apiKey,
+      }),
       upstreamExtraHeaders,
       providerSpecificData,
     });
