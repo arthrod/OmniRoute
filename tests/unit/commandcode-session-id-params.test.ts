@@ -62,7 +62,7 @@ test("providerConversationParams reads both input forms of a Responses body", ()
     {
       system: "Be kind.",
       messages: [
-        { role: "developer", content: [{ type: "input_text", text: "Be kind." }] },
+        { role: "developer", content: "Be kind." },
         { role: "user", content: "Hi" },
       ],
     }
@@ -91,6 +91,34 @@ test("a cache_control marker that moves between turns does not change the id", (
     ],
   });
   assert.equal(second, first);
+});
+
+test("the same opening text has one id as a string and as text blocks", () => {
+  // Some clients send the opening as a string and replay it later as blocks, or the reverse.
+  const text = "Fix the test.";
+  const expected = idFor({ messages: [{ role: "user", content: text }] });
+  const marked = { type: "text", text, cache_control: { type: "ephemeral" } };
+  assert.equal(idFor({ messages: [{ role: "user", content: [marked] }] }), expected);
+  assert.equal(idFor({ input: text }), expected);
+  const item = { type: "message", role: "user", content: [{ type: "input_text", text }] };
+  assert.equal(idFor({ input: [item] }), expected);
+});
+
+test("text beside an image keeps its parts, so the image still counts", () => {
+  const withImage = (url: string) => ({
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Describe this." },
+          { type: "image_url", image_url: { url } },
+        ],
+      },
+    ],
+  });
+  const a = idFor(withImage("https://a.test/1.png"));
+  assert.notEqual(idFor(withImage("https://a.test/2.png")), a);
+  assert.notEqual(idFor({ messages: [{ role: "user", content: "Describe this." }] }), a);
 });
 
 test("a system message added after the first user turn does not change the id", () => {

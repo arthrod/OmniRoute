@@ -126,19 +126,25 @@ function contentText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .filter(isJsonRecord)
-    .filter((part) => part.type === "text" || part.type === "input_text")
-    .map((part) => (typeof part.text === "string" ? part.text : ""))
+    .filter(isTextPart)
+    .map((part) => part.text)
     .filter(Boolean)
     .join("\n");
 }
 
+function isTextPart(part: unknown): part is JsonRecord & { text: string } {
+  if (!isJsonRecord(part) || typeof part.text !== "string") return false;
+  return part.type === "text" || part.type === "input_text";
+}
+
 /**
- * Drop `cache_control` from content parts. Claude-format clients move that marker to the newest
- * turns, so hashing it would give the second turn of a conversation a new id.
+ * Content as it counts for the id. Text-only content is its plain text, because clients may send
+ * the same opening as a string on one turn and as blocks on another. Other content keeps its parts
+ * without `cache_control`, a marker Claude-format clients move to the newest turns.
  */
-function withoutCacheControl(content: unknown): unknown {
-  if (!Array.isArray(content)) return content;
+function identityContent(content: unknown): unknown {
+  if (!Array.isArray(content) || content.length === 0) return content;
+  if (content.every(isTextPart)) return contentText(content);
   return content.map((part) => {
     if (!isJsonRecord(part) || !("cache_control" in part)) return part;
     const { cache_control: _marker, ...rest } = part;
@@ -161,7 +167,7 @@ export function providerConversationParams(body: unknown): {
   }
   const messages = (Array.isArray(turns) ? turns : []).filter(isJsonRecord).map((turn) => ({
     role: turn.role,
-    content: withoutCacheControl(turn.content),
+    content: identityContent(turn.content),
   }));
   // Only what precedes the first user turn: a system note added later must not change the id.
   const firstUser = messages.findIndex((turn) => turn.role === "user");
