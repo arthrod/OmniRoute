@@ -11,6 +11,7 @@ import {
   projectResponsesForCli,
 } from "./commandCode/responsesProjection.ts";
 import { applyCommandCodeZdrHeader } from "./commandCode/zdr.ts";
+import { applyCommandCodeToolCompat } from "./commandCode/toolCompat.ts";
 import {
   BaseExecutor,
   mergeUpstreamExtraHeaders,
@@ -194,6 +195,7 @@ function buildOpenAiBody(model: string, body: unknown, stream: boolean): { body:
     out.max_tokens = maxTokens;
   }
   applyMuseSparkMinOutputTokens(resolvedModel, out);
+  applyCommandCodeToolCompat(resolvedModel, out);
 
   return { body: out };
 }

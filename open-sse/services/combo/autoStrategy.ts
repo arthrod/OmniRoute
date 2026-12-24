@@ -396,10 +396,12 @@ export function scoreAutoTargets(
     .map((candidate) => {
       const baseTarget =
         targetByExecutionKey.get(candidate.executionKey) ||
+        // Own step first: a sibling step with the same model may be pinned to another
+        // account, and its allowlist would contradict this candidate's connection.
+        targets.find((target) => target.stepId === candidate.stepId) ||
         targets.find(
           (target) =>
-            target.stepId === candidate.stepId ||
-            (target.provider === candidate.provider && target.modelStr === candidate.modelStr)
+            target.provider === candidate.provider && target.modelStr === candidate.modelStr
         );
       if (!baseTarget) return null;
 

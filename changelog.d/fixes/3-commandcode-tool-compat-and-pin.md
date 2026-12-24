@@ -1,0 +1,2 @@
+- **fix(sse):** Command Code DeepSeek calls no longer fail with 400 when a tool sets `strict: true` on a schema with optional properties, and `stealth/glyph-cluster` receives `tool_choice: "auto"` instead of a forced choice it rejects
+- **fix(combo):** an unpinned auto-combo step no longer inherits the connection allowlist of a pinned step for the same model, which made credential selection answer 403
